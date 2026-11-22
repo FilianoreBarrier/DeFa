@@ -1,4 +1,4 @@
-# FastDelivery — Fullstack E-commerce & Delivery Platform
+# DeFa — Fullstack E-commerce & Delivery Platform
 
 
 
@@ -42,7 +42,7 @@
 ## 📂 Структура проекта
 
 ```text
-fast-delivery/
+defa/
 ├── .github/
 │   └── workflows/            # CI/CD пайплайн GitHub Actions (автозапуск Pytest)
 ├── backend/
@@ -75,8 +75,8 @@ fast-delivery/
 
 ### 1. Клонирование репозитория
 ```bash
-git clone https://github.com/FilianoreBarrier/fast-delivery
-cd fast-delivery
+git clone https://github.com/FilianoreBarrier/DeFa
+cd defa
 ```
 
 ### 2. Настройка переменных окружения
