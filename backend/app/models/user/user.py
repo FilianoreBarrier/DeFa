@@ -4,6 +4,7 @@ from sqlalchemy import Enum as SQLEnum
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from app.models.order.order import Order
+    from app.models.product.product import Product
 from app.core.database import Base
 from sqlalchemy.orm import relationship, mapped_column, Mapped
 
@@ -25,6 +26,7 @@ class User(Base):
         default=UserRole.BUYER)
 
     orders: Mapped[list["Order"]] = relationship(back_populates="user")
+    owner_products: Mapped[list["Product"]] = relationship(back_populates="owner_user")
 
     def __repr__(self):
         return f"<User {self.email}>"
