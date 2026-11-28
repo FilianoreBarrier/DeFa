@@ -24,7 +24,20 @@ async def test_create_product_category_not_found():
 
     # 5. Проверяем, что сервис выбрасывает HTTPException с кодом 404
     with pytest.raises(HTTPException) as exc_info:
-        await service.create_product(product_data)
+        await service.create_product(product_data, user_id=1)
 
     assert exc_info.value.status_code == 404
     assert "does not exist" in exc_info.value.detail
+
+@pytest.mark.asyncio
+async def test_delete_product_forbidden():
+    mock_db = AsyncMock()
+    service = ProductService(db=mock_db)
+
+    fake_product = AsyncMock(id=10, owner_id=1)
+    service.product_repository.get_by_id = AsyncMock(return_value=fake_product)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await service.delete_product(product_id=10, user_id=2)
+
+    assert exc_info.value.status_code == 403
