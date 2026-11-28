@@ -2,13 +2,14 @@ from typing import List
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-
+from app.repositories.user_repository import UserRepository
 from app.repositories.category_repository import CategoryRepository
 from app.schemas.category import CategoryCreate, CategoryResponse
 
 class CategoryService:
     def __init__(self, db:AsyncSession):
         self.repository = CategoryRepository(db)
+        self.user_repository = UserRepository(db)
 
     async def get_all_categories(self) -> List[CategoryResponse]:
         categories = await self.repository.get_all()
@@ -42,11 +43,16 @@ class CategoryService:
         category = await self.repository.create(category_data)
         return CategoryResponse.model_validate(category)
 
-    async def delete_category(self, category_id: int) -> bool:
+    async def delete_category(self, category_id: int, user_id:int) -> bool:
             category = await self.repository.delete(category_id)
             if not category:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail=f'Category with id "{category_id}" - not found.'
+                )
+            if not await self.user_repository.get_by_id(user_id):
+                raise HTTPException(
+                    status_code= status.HTTP_403_FORBIDDEN,
+                    detail= f'EXCEPTION'
                 )
             return True

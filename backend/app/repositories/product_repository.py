@@ -46,8 +46,8 @@ class ProductRepository:
                 )
         return await self.db.scalar(stmt)
 
-    async def create(self, product_data: ProductCreate) -> Product:
-        db_product = Product(**product_data.model_dump())
+    async def create(self, product_data: ProductCreate, owner_id:int) -> Product:
+        db_product = Product(**product_data.model_dump(), owner_id = owner_id)
         self.db.add(db_product)
         await self.db.commit()
         # перечитываем вместе с category, чтобы ответ можно было сериализовать

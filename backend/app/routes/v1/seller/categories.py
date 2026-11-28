@@ -26,7 +26,7 @@ async def get_category_by_id(category_id: int, db: AsyncSession = Depends(get_db
 async def create_category(
     category_data: CategoryCreate,
     db: AsyncSession = Depends(get_db),
-    seller: UserResponse = Depends(require_seller),  # только продавец
+    seller: UserResponse = Depends(require_seller)  # только продавец
 ):
     service = CategoryService(db)
     return await service.create_category(category_data)
@@ -37,4 +37,4 @@ async def delete_category(category_id:int,
                          seller:UserResponse = Depends(require_seller)
                          ):
     service = CategoryService(db)
-    await service.delete_category(category_id)
+    await service.delete_category(category_id, seller.id)

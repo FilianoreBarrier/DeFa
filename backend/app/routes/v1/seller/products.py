@@ -1,11 +1,11 @@
 from fastapi import APIRouter, Depends, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from app.core.security import require_seller
+from app.core.security import require_seller, get_current_user
 from app.core.database import get_db
 from app.schemas.user import UserResponse
 from app.services.product_service import ProductService
 from app.schemas.product import ProductListResponse, ProductResponse, ProductCreate
-
+from app.models.user.user import User
 
 router = APIRouter(prefix="/products", tags=['products'])
 
@@ -20,10 +20,11 @@ async def get_products(db: AsyncSession = Depends(get_db)):
 async def create_product(
     product_data: ProductCreate,
     db: AsyncSession = Depends(get_db),
-    seller: UserResponse = Depends(require_seller),  # только продавец
+    seller: UserResponse = Depends(require_seller),
+  # только продавец
 ):
     service = ProductService(db)
-    return await service.create_product(product_data)
+    return await service.create_product(product_data, seller.id)
 
 @router.delete("/{product_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_product(product_id:int,
@@ -31,7 +32,7 @@ async def delete_product(product_id:int,
                          seller:UserResponse = Depends(require_seller)
                          ):
     service = ProductService(db)
-    await service.delete_product(product_id)
+    await service.delete_product(product_id,seller.id)
 
 @router.get("/{product_id}", response_model=ProductResponse, status_code=status.HTTP_200_OK)
 async def get_product_by_id(product_id: int, db: AsyncSession = Depends(get_db)):

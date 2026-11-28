@@ -37,7 +37,7 @@ class ProductService:
         return ProductListResponse.model_validate({"products": products, "total": len(products)})
 
 
-    async def create_product(self, product_data: ProductCreate) -> ProductResponse:
+    async def create_product(self, product_data: ProductCreate, user_id:int) -> ProductResponse:
         category = await self.category_repository.get_by_id(product_data.category_id)
         if not category:
             raise HTTPException(
@@ -51,15 +51,20 @@ class ProductService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail=f"Product with '{product_data.name}' already exists"
             )
-        product = await self.product_repository.create(product_data)
+        product = await self.product_repository.create(product_data, owner_id=user_id)
         return ProductResponse.model_validate(product)
 
-    async def delete_product(self, product_id: int) -> None:
+    async def delete_product(self, product_id: int, user_id: int) -> None:
         product = await self.product_repository.get_by_id(product_id)
         if not product:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Product not found",
+            )
+        if product.owner_id != user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to delete this product",
             )
         try:
             await self.product_repository.delete(product_id)
