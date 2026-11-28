@@ -54,25 +54,23 @@ class ProductService:
         product = await self.product_repository.create(product_data, owner_id=user_id)
         return ProductResponse.model_validate(product)
 
-    async def delete_product(self, product_id: int, user_id: int) -> None:
+    async def get_products_by_owner(self, owner_id: int) -> ProductListResponse:
+        products = await self.product_repository.get_by_owner_id(owner_id)
+        return ProductListResponse.model_validate({"products": products, "total": len(products)})
+
+    async def delete_product(self, product_id: int, seller_id: int) -> None:
         product = await self.product_repository.get_by_id(product_id)
         if not product:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail="Product not found",
+                detail="Товар не найден",
             )
-        if product.owner_id != user_id:
+        if product.owner_id != seller_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have permission to delete this product",
+                detail="Нельзя удалить чужой товар",
             )
-        try:
-            await self.product_repository.delete(product_id)
-        except IntegrityError:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="Cannot delete product because it is referenced in existing orders",
-            )
+        await self.product_repository.delete(product)
 
 
     async def get_batch_products_by_ids(self, ids: List[int]) -> List[ProductResponse]:

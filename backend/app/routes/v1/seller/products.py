@@ -15,6 +15,13 @@ async def get_products(db: AsyncSession = Depends(get_db)):
     service = ProductService(db)
     return await service.get_all_products()
 
+@router.get("/my", response_model=ProductListResponse, status_code=status.HTTP_200_OK)
+async def get_my_products(
+    db: AsyncSession = Depends(get_db),
+    seller: UserResponse = Depends(require_seller), # или current_user: User = Depends(get_current_user)
+):
+    service = ProductService(db)
+    return await service.get_products_by_owner(seller.id)
 
 @router.post("/", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
 async def create_product(

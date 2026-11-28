@@ -1,4 +1,4 @@
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 
 from app.models.product import Product
 from app.schemas.product import ProductCreate
@@ -46,6 +46,15 @@ class ProductRepository:
                 )
         return await self.db.scalar(stmt)
 
+    async def get_by_owner_id(self, owner_id: int) -> list[Product]:
+        stmt = (
+            select(Product)
+            .options(selectinload(Product.category))
+            .where(Product.owner_id == owner_id)
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
     async def create(self, product_data: ProductCreate, owner_id:int) -> Product:
         db_product = Product(**product_data.model_dump(), owner_id = owner_id)
         self.db.add(db_product)
@@ -64,6 +73,7 @@ class ProductRepository:
         except IntegrityError:
             await self.db.rollback()
             raise
+
 
 
     async def get_multiple_by_ids(self, product_ids: list[int]) -> list[Product]:
