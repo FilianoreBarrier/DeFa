@@ -13,8 +13,9 @@ import jwt
 from jwt.exceptions import InvalidTokenError
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.repositories.token_repository import TokenRepository
+from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login")
+security = HTTPBearer()
 
 # ==================== Password Hashing ====================
 def get_password_hash(password: str) -> str:
@@ -59,9 +60,10 @@ def decode_access_token(token: str) -> Optional[dict]:
 
 # ==================== FastAPI Dependencies ====================
 async def get_current_user(
-    token: str = Depends(oauth2_scheme),
-    db: AsyncSession = Depends(get_db)
+    credentials: HTTPAuthorizationCredentials = Depends(security),
+    db: AsyncSession = Depends(get_db),
 ) -> UserResponse:
+    token = credentials.credentials
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Could not validate credentials",
@@ -86,6 +88,7 @@ async def get_current_user(
     if user is None or not user.is_active:
         raise credentials_exception
     return UserResponse.model_validate(user)
+
 
 
 async def require_seller(
