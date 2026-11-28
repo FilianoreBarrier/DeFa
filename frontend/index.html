@@ -7,7 +7,6 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <style>
     [v-cloak] { display: none; }
-    /* Фирменные цвета: обычный CSS, не зависит от версии/конфига Tailwind */
     body { font-family: 'Onest', system-ui, -apple-system, 'Segoe UI', sans-serif; }
     .font-mono { font-family: ui-monospace, 'JetBrains Mono', Menlo, Consolas, monospace; }
     .bg-ink { background-color: #16202e; }
@@ -119,32 +118,39 @@
     <!-- КАТАЛОГ -->
     <section v-if="tab === 'catalog'">
       <div class="flex flex-wrap gap-2 mb-5">
-        <button @click="selectCategory(null)" class="px-3 py-1.5 rounded-full text-sm border"
-                :class="selectedCategory === null ? 'bg-ink text-white border-ink' : 'bg-white border-slate-300 hover:border-ink'">Все товары</button>
+        <button @click="selectCategory(null)"
+                class="px-3.5 py-1.5 rounded-full text-sm border transition-colors"
+                :class="selectedCategory === null ? 'bg-ink text-white border-ink' : 'bg-white border-slate-300 hover:border-ink'">
+          Все товары
+        </button>
         <button v-for="c in categories" :key="c.id" @click="selectCategory(c.id)"
-                class="px-3 py-1.5 rounded-full text-sm border"
-                :class="selectedCategory === c.id ? 'bg-ink text-white border-ink' : 'bg-white border-slate-300 hover:border-ink'">{{ c.name }}</button>
+                class="px-3.5 py-1.5 rounded-full text-sm border transition-colors"
+                :class="selectedCategory === c.id ? 'bg-ink text-white border-ink' : 'bg-white border-slate-300 hover:border-ink'">
+          {{ c.name }}
+        </button>
       </div>
 
       <p v-if="loading.catalog" class="text-slate-500">Загружаем товары…</p>
-      <p v-else-if="!products.length" class="text-slate-500">В этой категории пока нет товаров.
-        <span v-if="isSeller">Добавьте первый на вкладке «Панель продавца».</span></p>
+      <div v-else-if="!products.length" class="bg-white rounded-xl border border-dashed border-slate-300 p-8 text-center text-slate-500">
+        В этой категории пока нет товаров. Добавьте первый на вкладке «Панель продавца».
+      </div>
 
-      <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <div v-else class="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
         <article v-for="p in products" :key="p.id" class="bg-white rounded-xl border border-slate-200 overflow-hidden flex flex-col">
-          <div class="h-40 bg-slate-100 flex items-center justify-center text-slate-400 text-sm">
-            <img v-if="p.image_url" :src="p.image_url" :alt="p.name" class="w-full h-full object-cover"
-                 @error="$event.target.style.display = 'none'">
-            <span v-else>Нет фото</span>
+          <div class="h-44 bg-slate-100 flex items-center justify-center overflow-hidden">
+            <img v-if="p.image_url" :src="p.image_url" :alt="p.name" class="w-full h-full object-cover" @error="$event.target.style.display = 'none'">
+            <span v-else class="text-xs text-slate-400">Нет фото</span>
           </div>
-          <div class="p-4 flex flex-col flex-1">
-            <div class="text-xs text-slate-500">{{ p.category?.name }}</div>
-            <h3 class="font-semibold mt-0.5">{{ p.name }}</h3>
-            <p class="text-sm text-slate-600 mt-1 flex-1 line-clamp-3">{{ p.description }}</p>
-            <div class="flex items-center justify-between mt-4">
-              <span class="text-lg font-bold">{{ money(p.price) }}</span>
+          <div class="p-4 flex-1 flex flex-col">
+            <div class="text-xs text-slate-500 mb-1">{{ p.category?.name }}</div>
+            <h3 class="font-semibold text-base mb-1">{{ p.name }}</h3>
+            <p class="text-sm text-slate-600 line-clamp-2 mb-4 flex-1">{{ p.description }}</p>
+            <div class="flex items-center justify-between gap-2 pt-2 border-t border-slate-100">
+              <span class="font-bold text-lg">{{ money(p.price) }}</span>
               <button @click="addToCart(p)" :disabled="busy"
-                      class="bg-route hover:bg-route-dark disabled:opacity-50 text-white text-sm font-semibold rounded-lg px-3 py-2">В корзину</button>
+                      class="bg-route hover:bg-route-dark disabled:opacity-50 text-white text-sm font-semibold px-3.5 py-2 rounded-lg">
+                В корзину
+              </button>
             </div>
           </div>
         </article>
@@ -213,8 +219,8 @@
       </div>
 
       <div class="bg-white rounded-xl border border-slate-200 p-5 self-start">
-        <h2 class="font-semibold text-lg mb-3">Товары <span class="text-sm font-normal text-slate-500">({{ sellerProducts.length }})</span></h2>
-        <p v-if="!sellerProducts.length" class="text-sm text-slate-500">Товаров пока нет.</p>
+        <h2 class="font-semibold text-lg mb-3">Мои товары <span class="text-sm font-normal text-slate-500">({{ sellerProducts.length }})</span></h2>
+        <p v-if="!sellerProducts.length" class="text-sm text-slate-500">У вас пока нет созданных товаров.</p>
         <ul class="divide-y divide-slate-100 max-h-80 overflow-auto">
           <li v-for="p in sellerProducts" :key="p.id" class="py-2 flex items-center gap-3">
             <div class="flex-1 min-w-0">
@@ -277,7 +283,14 @@
             <h3 class="font-semibold">Заказ №{{ o.id }}</h3>
             <span class="text-xs px-2.5 py-1 rounded-full font-medium" :class="statusClass(o.status)">{{ o.status }}</span>
             <span class="text-sm text-slate-500">{{ dateTime(o.created_at) }}</span>
-            <span class="ml-auto font-bold">{{ money(o.total_price) }}</span>
+
+            <div class="ml-auto flex items-center gap-3">
+              <select :value="o.status" @change="updateOrderStatus(o, $event.target.value)" :disabled="busy"
+                      class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+                <option v-for="st in ORDER_STATUSES" :key="st" :value="st">{{ st }}</option>
+              </select>
+              <span class="font-bold">{{ money(o.total_price) }}</span>
+            </div>
           </div>
           <table class="w-full text-sm mt-3">
             <thead><tr class="text-left text-slate-500"><th class="font-normal py-1">Товар</th><th class="font-normal py-1 text-right">Цена</th><th class="font-normal py-1 text-right">Кол-во</th><th class="font-normal py-1 text-right">Сумма</th></tr></thead>
@@ -293,6 +306,37 @@
         </article>
       </div>
     </section>
+
+    <!-- ПРОФИЛЬ -->
+    <section v-if="tab === 'profile' && user" class="grid gap-6 md:grid-cols-2">
+      <form @submit.prevent="updateProfile" class="bg-white rounded-xl border border-slate-200 p-5 space-y-4 self-start">
+        <h2 class="font-semibold text-lg">Данные профиля</h2>
+        <div class="text-xs text-slate-500 font-mono">ID: {{ user.id }} · Логин: {{ user.username }}</div>
+        <label class="block text-sm">Полное имя
+          <input v-model.trim="profileForm.full_name" maxlength="50"
+                 class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2">
+        </label>
+        <label class="block text-sm">Email
+          <input v-model.trim="profileForm.email" type="email" required
+                 class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2">
+        </label>
+        <button :disabled="busy" class="bg-route hover:bg-route-dark disabled:opacity-50 text-white font-semibold rounded-lg px-4 py-2">Сохранить</button>
+      </form>
+
+      <form @submit.prevent="changePassword" class="bg-white rounded-xl border border-slate-200 p-5 space-y-4 self-start">
+        <h2 class="font-semibold text-lg">Смена пароля</h2>
+        <label class="block text-sm">Текущий пароль
+          <input v-model="passwordForm.old_password" type="password" required minlength="8" autocomplete="current-password"
+                 class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2">
+        </label>
+        <label class="block text-sm">Новый пароль (минимум 8 символов)
+          <input v-model="passwordForm.new_password" type="password" required minlength="8" autocomplete="new-password"
+                 class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2">
+        </label>
+        <button :disabled="busy" class="bg-route hover:bg-route-dark disabled:opacity-50 text-white font-semibold rounded-lg px-4 py-2">Обновить пароль</button>
+      </form>
+    </section>
+
   </main>
 
   <!-- API INSPECTOR -->

@@ -24,6 +24,8 @@ createApp({
 
     const loginForm = reactive({ email: '', password: '' });
     const regForm = reactive({ username: '', email: '', full_name: '', password: '', role: 'buyer' });
+    const profileForm = reactive({ full_name: '', email: '' });
+    const passwordForm = reactive({ old_password: '', new_password: '' });
     const catForm = reactive({ name: '', slug: '' });
     const catSlugTouched = ref(false);
     const prodForm = reactive({ name: '', description: '', price: null, category_id: '', image_url: '' });
@@ -43,7 +45,11 @@ createApp({
       const list = [{ id: 'catalog', label: 'Каталог' }];
       if (!user.value) return [...list, { id: 'auth', label: 'Вход / Регистрация' }];
       if (isSeller.value) list.push({ id: 'seller', label: 'Панель продавца' });
-      list.push({ id: 'cart', label: 'Корзина' }, { id: 'orders', label: 'Мои заказы' });
+      list.push(
+        { id: 'cart', label: 'Корзина' },
+        { id: 'orders', label: 'Мои заказы' },
+        { id: 'profile', label: 'Профиль' },
+      );
       return list;
     });
 
@@ -69,6 +75,7 @@ createApp({
     const money = (v) => moneyFmt.format(Number(v) || 0);
     const dateTime = (v) => (v ? new Date(v).toLocaleString('ru-RU') : '');
 
+    const ORDER_STATUSES = ['Unpaid', 'Paid', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
     const STATUS_CLASSES = {
       Unpaid: 'bg-amber-100 text-amber-800',
       Paid: 'bg-emerald-100 text-emerald-800',
@@ -98,6 +105,8 @@ createApp({
 
       const shown = body && typeof body === 'object' ? { ...body } : body;
       if (shown && shown.password) shown.password = '••••••••';
+      if (shown && shown.old_password) shown.old_password = '••••••••';
+      if (shown && shown.new_password) shown.new_password = '••••••••';
 
       if (!quiet) Object.assign(inspector, {
         pending: true, method, url, status: null,
@@ -139,7 +148,6 @@ createApp({
       return data;
     }
 
-    // Обёртка для действий: busy + показ ошибок
     async function run(fn) {
       busy.value = true;
       try { return await fn(); }
@@ -147,17 +155,45 @@ createApp({
       finally { busy.value = false; }
     }
 
-    /* ---------- сессия ---------- */
+    /* ---------- сессия и профиль ---------- */
+    function syncProfileForm() {
+      if (!user.value) return;
+      profileForm.full_name = user.value.full_name || '';
+      profileForm.email = user.value.email || '';
+    }
+
     function clearSession() {
       token.value = null;
       user.value = null;
       localStorage.removeItem(TOKEN_KEY);
       cart.value = { items: [], total: 0, items_count: 0 };
       orders.value = [];
+      sellerProducts.value = [];
     }
 
-    async function loadMe() {
-      user.value = await api('GET', '/users/me');
+    async function loadMe(quiet = false) {
+      user.value = await api('GET', '/users/me', { quiet });
+      syncProfileForm();
+    }
+
+    async function updateProfile() {
+      await run(async () => {
+        const body = {};
+        if (profileForm.full_name !== (user.value.full_name || '')) body.full_name = profileForm.full_name || null;
+        if (profileForm.email && profileForm.email !== user.value.email) body.email = profileForm.email;
+        user.value = await api('PATCH', '/users/me', { body });
+        syncProfileForm();
+        notify('Профиль обновлён');
+      });
+    }
+
+    async function changePassword() {
+      await run(async () => {
+        await api('POST', '/users/me/change-password', { body: { ...passwordForm } });
+        passwordForm.old_password = '';
+        passwordForm.new_password = '';
+        notify('Пароль успешно изменён');
+      });
     }
 
     async function login() {
@@ -186,7 +222,6 @@ createApp({
 
         const created = await api('POST', '/auth/register', { body: payload, auth: false });
 
-        // Бэкенд всегда создаёт buyer — предупреждаем, если выбран seller
         if (wantedRole === 'seller' && created.role !== 'seller') {
           notify('Аккаунт создан, но сервер назначил роль «buyer». Роль seller выдаётся через БД.', 'warn');
         }
@@ -282,13 +317,13 @@ createApp({
         const p = await api('POST', '/products/', { body });
         notify(`Товар «${p.name}» добавлен`);
         Object.assign(prodForm, { name: '', description: '', price: null, image_url: '' });
-        await loadProducts();
+        await loadProducts(true);
         await loadSellerProducts(true);
       });
     }
 
     async function loadSellerProducts(quiet = false) {
-      const data = await api('GET', '/products/', { quiet });
+      const data = await api('GET', '/products/my', { quiet });
       sellerProducts.value = data.products;
       data.products.forEach((p) => (productNames[p.id] = p.name));
     }
@@ -298,7 +333,6 @@ createApp({
       try { await loadSellerProducts(quiet); } catch (e) { notify(e.message, 'error'); }
     }
 
-    // Тихо обновляет все списки, не затирая в инспекторе ответ на DELETE
     async function refreshAfterDelete() {
       await loadSellerData(true);
       try { await loadProducts(true); } catch (e) { /* список каталога обновится при переходе */ }
@@ -310,7 +344,6 @@ createApp({
         try {
           await api('DELETE', `/products/${p.id}`);
         } catch (e) {
-          // Если сервер вернул ошибку уже после удаления — проверяем по факту
           await refreshAfterDelete();
           if (sellerProducts.value.some((x) => x.id === p.id)) throw e;
         }
@@ -375,8 +408,7 @@ createApp({
     async function loadOrders() {
       loading.orders = true;
       try {
-        // Сначала справочник названий товаров, последним — заказы (виден в инспекторе)
-        const all = await api('GET', '/products/');
+        const all = await api('GET', '/products/', { quiet: true });
         all.products.forEach((p) => (productNames[p.id] = p.name));
         const list = await api('GET', '/orders/');
         orders.value = [...list].sort((a, b) => b.id - a.id);
@@ -387,6 +419,14 @@ createApp({
       }
     }
 
+    async function updateOrderStatus(order, newStatus) {
+      await run(async () => {
+        const updated = await api('PATCH', `/orders/${order.id}/status`, { body: { status: newStatus } });
+        order.status = updated.status;
+        notify(`Статус заказа №${order.id} изменён на «${updated.status}»`);
+      });
+    }
+
     /* ---------- навигация ---------- */
     async function goTo(id) {
       tab.value = id;
@@ -394,12 +434,13 @@ createApp({
       if (id === 'orders') await loadOrders();
       if (id === 'catalog') await run(loadCatalog);
       if (id === 'seller') await run(() => loadSellerData());
+      if (id === 'profile') await run(() => loadMe());
     }
 
     /* ---------- старт ---------- */
     onMounted(async () => {
       if (token.value) {
-        try { await loadMe(); }
+        try { await loadMe(true); }
         catch { clearSession(); }
       }
       await run(async () => {
@@ -412,9 +453,11 @@ createApp({
       tab, tabs, authMode, busy, loading, toast, inspector, inspectorStatusClass,
       user, isSeller, categories, products, selectedCategory, productNames,
       sellerProducts, deleteProduct, deleteCategory,
-      cart, orders, loginForm, regForm, catForm, catSlugTouched, prodForm,
+      cart, orders, ORDER_STATUSES, updateOrderStatus,
+      loginForm, regForm, profileForm, passwordForm, catForm, catSlugTouched, prodForm,
       money, dateTime, statusClass,
-      login, register, logout, goTo, selectCategory, addToCart,
+      login, register, logout, updateProfile, changePassword,
+      goTo, selectCategory, addToCart,
       autoSlug, createCategory, createProduct,
       changeQty, removeItem, checkout,
     };
