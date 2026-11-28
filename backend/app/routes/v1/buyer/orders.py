@@ -7,12 +7,20 @@ from app.core.database import get_db
 from app.core.redis import get_redis
 from app.services.order_service import OrderService
 from app.schemas.user import UserResponse
-from app.schemas.order import OrderResponse,OrderCreate
+from app.schemas.order import OrderResponse,OrderStatusUpdate
 from app.schemas.cart import CartResponse
-from app.core.security import get_current_user
+from app.core.security import require_seller,get_current_user
 from app.models.user.user import User
 
 router = APIRouter(prefix='/orders', tags=['/orders'] )
+
+@router.get("/seller", response_model=list[OrderResponse], status_code=status.HTTP_200_OK)
+async def get_seller_orders(
+    db: AsyncSession = Depends(get_db),
+    seller: UserResponse = Depends(require_seller),
+):
+    service = OrderService(db)
+    return await service.get_seller_orders(seller.id)
 
 @router.get("/",response_model=List[OrderResponse], status_code=status.HTTP_200_OK)
 async def get_orders(db:AsyncSession = Depends(get_db),
@@ -30,3 +38,13 @@ async def create_order(
     """Создание заказа из текущей корзины пользователя"""
     order_service = OrderService(db)
     return await order_service.create_order_from_cart(current_user.id, redis)
+
+@router.patch("/{order_id}/status", response_model=OrderResponse, status_code=status.HTTP_200_OK)
+async def update_order_status(
+    order_id: int,
+    order_update: OrderStatusUpdate,
+    db: AsyncSession = Depends(get_db),
+    seller: UserResponse = Depends(require_seller),
+):
+    service = OrderService(db)
+    return await service.status_order_update(order_id, order_update, seller_id=seller.id)

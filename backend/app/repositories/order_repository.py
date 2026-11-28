@@ -1,8 +1,9 @@
 from app.models.order.order import Order
 from app.models.order.order_item import OrderItem
+from app.models.product.product import Product
 from app.schemas.order import OrderCreate, OrderStatusUpdate, OrderStatus
 from sqlalchemy import select
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import selectinload, contains_eager
 from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -10,6 +11,8 @@ class OrderRepository:
     """Репозиторий НЕ делает commit: транзакцией управляет сервис."""
     def __init__(self, db: AsyncSession):
         self.db = db
+
+
 
     async def get_all(self) -> list[Order]:
         stmt = select(Order).options(selectinload(Order.order_items))
@@ -32,6 +35,18 @@ class OrderRepository:
         )
         result = await self.db.scalars(stmt)
         return list(result.all())
+
+    async def get_orders_by_seller(self, seller_id:int) -> list[Order]:
+        stmt = (
+            select(Order)
+            .join(Order.order_items)
+            .join(OrderItem.product)
+            .where(Product.owner_id == seller_id)
+            .options(contains_eager(Order.order_items))
+            .order_by(Order.id.desc())
+        )
+        result = await self.db.scalars(stmt)
+        return list(result.unique().all())
 
     async def create(self, order_data: OrderCreate, total_price: float) -> Order:
         db_order = Order(
