@@ -7,12 +7,12 @@ from app.core.database import get_db
 from app.core.redis import get_redis
 from app.services.order_service import OrderService
 from app.schemas.user import UserResponse
-from app.schemas.order import OrderResponse,OrderStatusUpdate
+from app.schemas.order import VendorItemsDecision,OrderResponse,OrderStatusUpdate
 from app.schemas.cart import CartResponse
 from app.core.security import require_seller,get_current_user
 from app.models.user.user import User
 
-router = APIRouter(prefix='/orders', tags=['/orders'] )
+router = APIRouter(prefix='/orders', tags=['orders'] )
 
 @router.get("/seller", response_model=list[OrderResponse], status_code=status.HTTP_200_OK)
 async def get_seller_orders(
@@ -38,6 +38,22 @@ async def create_order(
     """Создание заказа из текущей корзины пользователя"""
     order_service = OrderService(db)
     return await order_service.create_order_from_cart(current_user.id, redis)
+
+@router.patch("/{order_id}/vendor-confirm", response_model=OrderResponse, status_code=status.HTTP_200_OK)
+async def vendor_confirm_order(
+    order_id:int,
+    payload:VendorItemsDecision,
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+    seller: UserResponse = Depends(require_seller)
+):
+    service = OrderService(db)
+    return await service.confirm_vendor_items(
+        order_id=order_id,
+        seller_id=seller.id,
+        decisions=payload.decisions,
+        redis = redis
+    )
 
 @router.patch("/{order_id}/status", response_model=OrderResponse, status_code=status.HTTP_200_OK)
 async def update_order_status(
