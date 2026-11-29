@@ -6,7 +6,7 @@ from app.schemas.product import ProductResponse, ProductListResponse, ProductCre
 from app.repositories.product_repository import ProductRepository
 from app.repositories.category_repository import CategoryRepository
 from app.schemas.product import ProductResponse, ProductListResponse, ProductCreate
-
+from app.core.exceptions import raise_product_not_found
 
 class ProductService:
     def __init__(self, db: AsyncSession):
@@ -89,16 +89,21 @@ class ProductService:
     async def delete_product(self, product_id: int, seller_id: int) -> None:
         product = await self.product_repository.get_by_id(product_id)
         if not product:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Товар не найден",
-            )
+            raise_product_not_found(product_id)
         if product.owner_id != seller_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Нельзя удалить чужой товар",
+                detail="You do not have permission to delete this product",
             )
-        await self.product_repository.delete(product.id)
+        try:
+            await self.product_repository.delete(product_id)
+        except IntegrityError:
+            await self.product_repository.db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Нельзя удалить товар, который уже присутствует в заказах",
+            )
+
 
 
     async def get_batch_products_by_ids(self, ids: List[int]) -> List[ProductResponse]:

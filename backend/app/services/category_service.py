@@ -1,6 +1,7 @@
 from typing import List
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import IntegrityError
 
 from app.repositories.user_repository import UserRepository
 from app.repositories.category_repository import CategoryRepository
@@ -43,16 +44,22 @@ class CategoryService:
         category = await self.repository.create(category_data)
         return CategoryResponse.model_validate(category)
 
-    async def delete_category(self, category_id: int, user_id:int) -> bool:
-            category = await self.repository.delete(category_id)
+    async def delete_category(self, category_id: int, user_id: int) -> bool:
+            category = await self.repository.get_by_id(category_id)
             if not category:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
-                    detail=f'Category with id "{category_id}" - not found.'
+                    detail=f'Category with id "{category_id}" - not found.',
                 )
             if not await self.user_repository.get_by_id(user_id):
                 raise HTTPException(
-                    status_code= status.HTTP_403_FORBIDDEN,
-                    detail= f'EXCEPTION'
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="EXCEPTION",
                 )
-            return True
+            try:
+                return await self.repository.delete(category_id)
+            except IntegrityError:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Нельзя удалить категорию, в которой есть товары или связанные заказы",
+                )
