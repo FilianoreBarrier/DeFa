@@ -31,8 +31,13 @@ class UserService:
 
     async def update_user(self, user_id: int, user_update: UserUpdate) -> UserResponse:
         user = await self.user_repository.get_by_id(user_id)
+
         if not user:
             raise_user_not_found(user_id)
+        if user_update.email and user_update.email != user.email:
+            if await self.user_repository.get_by_email(user_update.email):
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                detail='The email is already taken.')
         updated_user = await self.user_repository.update(user_id, user_update)
         return UserResponse.model_validate(updated_user)
 

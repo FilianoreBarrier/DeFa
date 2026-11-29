@@ -2,6 +2,9 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from redis.asyncio import Redis
 
+from app.models.user.user import UserRole
+from app.schemas.user import UserResponse
+
 from app.core.exceptions import raise_user_not_found, raise_order_not_found
 from app.models.order.order import OrderStatus
 from app.models.order.order_item import OrderItem
@@ -11,6 +14,7 @@ from app.repositories.user_repository import UserRepository
 from app.schemas.order import OrderCreate, OrderResponse, OrderStatusUpdate
 from app.services.cart_service import CartService
 
+CANCELLABLE_STATUSES = {OrderStatus.UNPAID, OrderStatus.PAID, OrderStatus.PROCESSING}
 
 class OrderService:
 
@@ -30,20 +34,35 @@ class OrderService:
         self,
         id: int,
         order_update: OrderStatusUpdate,
-        seller_id: int | None = None,
+        user: UserResponse,
     ) -> OrderResponse:
         order = await self.order_repository.get_by_id(id)
         if not order:
             raise_order_not_found(id)
 
-        # Если статус меняет продавец — проверяем, что в заказе есть его товары
-        if seller_id is not None:
-            seller_orders = await self.order_repository.get_orders_by_seller(seller_id)
+        is_owner = order.user_id == user.id
+        is_seller = user.role == UserRole.SELLER
+
+        if is_owner and order_update.status == OrderStatus.CANCELLED:
+            # покупатель отменяет собственный заказ
+            if order.status not in CANCELLABLE_STATUSES:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Order can no longer be cancelled",
+                )
+        elif is_seller:
+            # продавец меняет статус только заказов со своими товарами
+            seller_orders = await self.order_repository.get_orders_by_seller(user.id)
             if not any(o.id == id for o in seller_orders):
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail="You do not have permission to update this order",
                 )
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have permission to update this order",
+            )
 
         if order.status == OrderStatus.CANCELLED:
             raise HTTPException(
@@ -51,12 +70,15 @@ class OrderService:
                 detail="Cannot modify a cancelled order",
             )
         try:
-            updated = await self.order_repository.status_update(id, order_update)
+            await self.order_repository.status_update(id, order_update)
             await self.db.commit()
         except Exception:
             await self.db.rollback()
             raise
-        return OrderResponse.model_validate(updated)
+
+        # перечитываем с позициями, иначе lazy-load order_items в async упадёт
+        full_order = await self.order_repository.get_order_with_items(id)
+        return OrderResponse.model_validate(full_order)
 
     async def get_seller_orders(self, seller_id: int) -> list[OrderResponse]:
         if not await self.user_repository.get_by_id(seller_id):

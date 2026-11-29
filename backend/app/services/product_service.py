@@ -2,7 +2,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from typing import List
 from sqlalchemy.exc import IntegrityError
-
+from app.schemas.product import ProductResponse, ProductListResponse, ProductCreate, ProductUpdate
 from app.repositories.product_repository import ProductRepository
 from app.repositories.category_repository import CategoryRepository
 from app.schemas.product import ProductResponse, ProductListResponse, ProductCreate
@@ -12,6 +12,34 @@ class ProductService:
     def __init__(self, db: AsyncSession):
         self.product_repository = ProductRepository(db)
         self.category_repository = CategoryRepository(db)
+
+    async def update_product(self, product_id: int, data: ProductUpdate, seller_id: int) -> ProductResponse:
+        product = await self.product_repository.get_by_id(product_id)
+        if not product:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                                detail=f"Product with id {product_id} not found")
+        if product.owner_id != seller_id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                                detail="Нельзя изменить чужой товар")
+
+        changes = data.model_dump(exclude_unset=True)
+        for key in ("name", "price", "category_id"):   # эти поля не могут быть NULL
+            if key in changes and changes[key] is None:
+                changes.pop(key)
+
+        if "category_id" in changes and changes["category_id"] != product.category_id:
+            if not await self.category_repository.get_by_id(changes["category_id"]):
+                raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
+                                    detail=f"Category with id {changes['category_id']} does not exist")
+
+        if "name" in changes and changes["name"] != product.name:
+            existing = await self.product_repository.get_by_name(changes["name"])
+            if existing and existing.id != product.id:
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                                    detail=f"Product with '{changes['name']}' already exists")
+
+        updated = await self.product_repository.update(product, changes)
+        return ProductResponse.model_validate(updated)
 
     async def get_all_products(self) -> ProductListResponse:
         products = await self.product_repository.get_all()
@@ -70,7 +98,7 @@ class ProductService:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Нельзя удалить чужой товар",
             )
-        await self.product_repository.delete(product)
+        await self.product_repository.delete(product.id)
 
 
     async def get_batch_products_by_ids(self, ids: List[int]) -> List[ProductResponse]:

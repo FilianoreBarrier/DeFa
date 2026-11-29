@@ -19,7 +19,7 @@ class AuthService:
     async def authenticate_user(self, email: str, password: str) -> UserResponse:
         """Проверка учетных данных пользователя для входа"""
         user = await self.user_repository.get_by_email(email)
-        if not user or not verify_password_async (password, user.hashed_password):
+        if not user or not await verify_password_async (password, user.hashed_password):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Incorrect email or password",
