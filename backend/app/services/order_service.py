@@ -2,6 +2,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from redis.asyncio import Redis
 
+
 from app.models.user.user import UserRole
 from app.schemas.user import UserResponse
 

@@ -39,12 +39,12 @@ async def create_order(
     order_service = OrderService(db)
     return await order_service.create_order_from_cart(current_user.id, redis)
 
-@router.patch("/{order_id}/status", response_model=OrderResponse, status_code=status.HTTP_200_OK)
+router.patch("/{order_id}/status", response_model=OrderResponse, status_code=status.HTTP_200_OK)
 async def update_order_status(
     order_id: int,
     order_update: OrderStatusUpdate,
     db: AsyncSession = Depends(get_db),
-    seller: UserResponse = Depends(require_seller),
+    current_user: UserResponse = Depends(get_current_user),
 ):
     service = OrderService(db)
-    return await service.status_order_update(order_id, order_update, seller_id=seller.id)
+    return await service.status_order_update(order_id, order_update, current_user)
