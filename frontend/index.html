@@ -23,7 +23,6 @@
     .json-view { white-space: pre-wrap; word-break: break-word; }
     @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
-  <script src="/tailwind.js"></script>
 </head>
 <body class="bg-paper text-ink font-sans antialiased">
 <div id="app" v-cloak>
@@ -172,8 +171,9 @@
         <button :disabled="busy" class="bg-route hover:bg-route-dark disabled:opacity-50 text-white font-semibold rounded-lg px-4 py-2">Создать категорию</button>
       </form>
 
-      <form @submit.prevent="createProduct" class="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
-        <h2 class="font-semibold text-lg">Новый товар</h2>
+      <form @submit.prevent="submitProduct" class="bg-white rounded-xl border border-slate-200 p-5 space-y-4"
+            :class="editingProductId ? 'ring-2 ring-route' : ''">
+        <h2 class="font-semibold text-lg">{{ editingProductId ? 'Редактирование товара №' + editingProductId : 'Новый товар' }}</h2>
         <label class="block text-sm">Название (5–200 символов)
           <input v-model.trim="prodForm.name" required minlength="5" maxlength="200"
                  class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2">
@@ -199,7 +199,13 @@
                  class="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2">
         </label>
         <p v-if="!categories.length" class="text-sm text-amber-700">Сначала создайте хотя бы одну категорию.</p>
-        <button :disabled="busy || !categories.length" class="bg-route hover:bg-route-dark disabled:opacity-50 text-white font-semibold rounded-lg px-4 py-2">Добавить товар</button>
+        <div class="flex gap-2">
+          <button :disabled="busy || !categories.length" class="bg-route hover:bg-route-dark disabled:opacity-50 text-white font-semibold rounded-lg px-4 py-2">
+            {{ editingProductId ? 'Сохранить изменения' : 'Добавить товар' }}
+          </button>
+          <button v-if="editingProductId" type="button" @click="cancelEditProduct"
+                  class="border border-slate-300 hover:bg-slate-100 rounded-lg px-4 py-2">Отменить редактирование</button>
+        </div>
       </form>
 
       <!-- Управление: удаление -->
@@ -227,6 +233,8 @@
               <div class="font-medium truncate">{{ p.name }}</div>
               <div class="text-xs text-slate-500 truncate">{{ p.category?.name }} · {{ money(p.price) }} · id {{ p.id }}</div>
             </div>
+            <button @click="startEditProduct(p)" :disabled="busy"
+                    class="text-sm px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 disabled:opacity-50">Изменить</button>
             <button @click="deleteProduct(p)" :disabled="busy"
                     class="text-sm px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50">Удалить</button>
           </li>
@@ -285,10 +293,8 @@
             <span class="text-sm text-slate-500">{{ dateTime(o.created_at) }}</span>
 
             <div class="ml-auto flex items-center gap-3">
-              <select :value="o.status" @change="updateOrderStatus(o, $event.target.value)" :disabled="busy"
-                      class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
-                <option v-for="st in ORDER_STATUSES" :key="st" :value="st">{{ st }}</option>
-              </select>
+              <button v-if="canCancel(o)" @click="cancelOrder(o)" :disabled="busy"
+                      class="text-sm px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 disabled:opacity-50">Отменить заказ</button>
               <span class="font-bold">{{ money(o.total_price) }}</span>
             </div>
           </div>
@@ -335,6 +341,45 @@
         </label>
         <button :disabled="busy" class="bg-route hover:bg-route-dark disabled:opacity-50 text-white font-semibold rounded-lg px-4 py-2">Обновить пароль</button>
       </form>
+
+      <!-- Заказы с товарами продавца -->
+      <div v-if="isSeller" class="md:col-span-2 bg-white rounded-xl border border-slate-200 p-5">
+        <div class="flex items-center gap-3 mb-3">
+          <h2 class="font-semibold text-lg">Заказы с моими товарами
+            <span class="text-sm font-normal text-slate-500">({{ sellerOrders.length }})</span></h2>
+          <button @click="loadSellerOrders()" :disabled="loading.sellerOrders"
+                  class="ml-auto text-sm px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 disabled:opacity-50">Обновить</button>
+        </div>
+        <p v-if="loading.sellerOrders" class="text-slate-500">Загружаем заказы…</p>
+        <p v-else-if="!sellerOrders.length" class="text-sm text-slate-500">Заказов с вашими товарами пока нет.</p>
+        <div class="space-y-4">
+          <article v-for="o in sellerOrders" :key="o.id" class="border border-slate-200 rounded-lg p-4">
+            <div class="flex flex-wrap items-center gap-3">
+              <h3 class="font-semibold">Заказ №{{ o.id }}</h3>
+              <span class="text-xs px-2.5 py-1 rounded-full font-medium" :class="statusClass(o.status)">{{ o.status }}</span>
+              <span class="text-sm text-slate-500">{{ dateTime(o.created_at) }}</span>
+              <div class="ml-auto flex items-center gap-3">
+                <select :value="o.status" @change="updateSellerOrderStatus(o, $event.target.value)" :disabled="busy"
+                        class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+                  <option v-for="st in ORDER_STATUSES" :key="st" :value="st">{{ st }}</option>
+                </select>
+                <span class="font-bold">{{ money(o.total_price) }}</span>
+              </div>
+            </div>
+            <table class="w-full text-sm mt-3">
+              <thead><tr class="text-left text-slate-500"><th class="font-normal py-1">Товар</th><th class="font-normal py-1 text-right">Цена</th><th class="font-normal py-1 text-right">Кол-во</th><th class="font-normal py-1 text-right">Сумма</th></tr></thead>
+              <tbody>
+                <tr v-for="(i, idx) in o.order_items" :key="idx" class="border-t border-slate-100">
+                  <td class="py-1.5">{{ productNames[i.product_id] || ('Товар #' + i.product_id) }}</td>
+                  <td class="py-1.5 text-right">{{ money(i.price) }}</td>
+                  <td class="py-1.5 text-right">{{ i.quantity }}</td>
+                  <td class="py-1.5 text-right">{{ money(i.price * i.quantity) }}</td>
+                </tr>
+              </tbody>
+            </table>
+          </article>
+        </div>
+      </div>
     </section>
 
   </main>
@@ -370,7 +415,6 @@
 </div>
 
 <script src="https://unpkg.com/vue@3.5.13/dist/vue.global.prod.js"></script>
-<script src="/vue.global.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

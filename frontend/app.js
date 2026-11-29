@@ -11,16 +11,18 @@ createApp({
     const tab = ref('catalog');
     const authMode = ref('login');
     const busy = ref(false);
-    const loading = reactive({ catalog: false, cart: false, orders: false });
+    const loading = reactive({ catalog: false, cart: false, orders: false, sellerOrders: false });
 
     const categories = ref([]);
     const products = ref([]);
     const selectedCategory = ref(null);
     const productNames = reactive({});
     const sellerProducts = ref([]);
+    const editingProductId = ref(null);
 
     const cart = ref({ items: [], total: 0, items_count: 0 });
     const orders = ref([]);
+    const sellerOrders = ref([]);
 
     const loginForm = reactive({ email: '', password: '' });
     const regForm = reactive({ username: '', email: '', full_name: '', password: '', role: 'buyer' });
@@ -76,6 +78,8 @@ createApp({
     const dateTime = (v) => (v ? new Date(v).toLocaleString('ru-RU') : '');
 
     const ORDER_STATUSES = ['Unpaid', 'Paid', 'Processing', 'Shipped', 'Delivered', 'Cancelled'];
+    const CANCELLABLE = ['Unpaid', 'Paid', 'Processing'];
+    const canCancel = (o) => CANCELLABLE.includes(o.status);
     const STATUS_CLASSES = {
       Unpaid: 'bg-amber-100 text-amber-800',
       Paid: 'bg-emerald-100 text-emerald-800',
@@ -168,7 +172,9 @@ createApp({
       localStorage.removeItem(TOKEN_KEY);
       cart.value = { items: [], total: 0, items_count: 0 };
       orders.value = [];
+      sellerOrders.value = [];
       sellerProducts.value = [];
+      editingProductId.value = null;
     }
 
     async function loadMe(quiet = false) {
@@ -181,6 +187,7 @@ createApp({
         const body = {};
         if (profileForm.full_name !== (user.value.full_name || '')) body.full_name = profileForm.full_name || null;
         if (profileForm.email && profileForm.email !== user.value.email) body.email = profileForm.email;
+        if (!Object.keys(body).length) { notify('Нет изменений для сохранения', 'warn'); return; }
         user.value = await api('PATCH', '/users/me', { body });
         syncProfileForm();
         notify('Профиль обновлён');
@@ -305,7 +312,24 @@ createApp({
       });
     }
 
-    async function createProduct() {
+    function startEditProduct(p) {
+      editingProductId.value = p.id;
+      Object.assign(prodForm, {
+        name: p.name,
+        description: p.description || '',
+        price: p.price,
+        category_id: p.category_id,
+        image_url: p.image_url || '',
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function cancelEditProduct() {
+      editingProductId.value = null;
+      Object.assign(prodForm, { name: '', description: '', price: null, category_id: '', image_url: '' });
+    }
+
+    async function submitProduct() {
       await run(async () => {
         const body = {
           name: prodForm.name,
@@ -314,9 +338,15 @@ createApp({
           category_id: prodForm.category_id,
           image_url: prodForm.image_url || null,
         };
-        const p = await api('POST', '/products/', { body });
-        notify(`Товар «${p.name}» добавлен`);
-        Object.assign(prodForm, { name: '', description: '', price: null, image_url: '' });
+        if (editingProductId.value) {
+          const p = await api('PATCH', `/products/${editingProductId.value}`, { body });
+          notify(`Товар «${p.name}» обновлён`);
+          cancelEditProduct();
+        } else {
+          const p = await api('POST', '/products/', { body });
+          notify(`Товар «${p.name}» добавлен`);
+          Object.assign(prodForm, { name: '', description: '', price: null, image_url: '' });
+        }
         await loadProducts(true);
         await loadSellerProducts(true);
       });
@@ -340,6 +370,7 @@ createApp({
 
     async function deleteProduct(p) {
       if (!confirm(`Удалить товар «${p.name}»?`)) return;
+      if (editingProductId.value === p.id) cancelEditProduct();
       await run(async () => {
         try {
           await api('DELETE', `/products/${p.id}`);
@@ -354,7 +385,7 @@ createApp({
 
     async function deleteCategory(c) {
       const n = sellerProducts.value.filter((p) => p.category_id === c.id).length;
-      const extra = n ? `\n\nВместе с ней будут удалены товары: ${n} шт.` : '';
+      const extra = n ? `\n\nВместе с ней будут удалены ваши товары: ${n} шт.` : '';
       if (!confirm(`Удалить категорию «${c.name}»?${extra}`)) return;
       await run(async () => {
         try {
@@ -404,10 +435,11 @@ createApp({
       });
     }
 
-    /* ---------- заказы ---------- */
+    /* ---------- заказы покупателя ---------- */
     async function loadOrders() {
       loading.orders = true;
       try {
+        // справочник имён грузим тихо, чтобы в инспекторе остался ответ GET /orders/
         const all = await api('GET', '/products/', { quiet: true });
         all.products.forEach((p) => (productNames[p.id] = p.name));
         const list = await api('GET', '/orders/');
@@ -419,11 +451,39 @@ createApp({
       }
     }
 
-    async function updateOrderStatus(order, newStatus) {
+    async function cancelOrder(order) {
+      if (!confirm(`Отменить заказ №${order.id}?`)) return;
       await run(async () => {
-        const updated = await api('PATCH', `/orders/${order.id}/status`, { body: { status: newStatus } });
+        const updated = await api('PATCH', `/orders/${order.id}/status`, { body: { status: 'Cancelled' } });
         order.status = updated.status;
-        notify(`Статус заказа №${order.id} изменён на «${updated.status}»`);
+        notify(`Заказ №${order.id} отменён`);
+      });
+    }
+
+    /* ---------- заказы с товарами продавца ---------- */
+    async function loadSellerOrders(quiet = false) {
+      loading.sellerOrders = true;
+      try {
+        try { await loadSellerProducts(true); } catch (e) { /* имена товаров не критичны */ }
+        const list = await api('GET', '/orders/seller', { quiet });
+        sellerOrders.value = [...list].sort((a, b) => b.id - a.id);
+      } catch (e) {
+        notify(e.message, 'error');
+      } finally {
+        loading.sellerOrders = false;
+      }
+    }
+
+    async function updateSellerOrderStatus(order, newStatus) {
+      await run(async () => {
+        try {
+          const updated = await api('PATCH', `/orders/${order.id}/status`, { body: { status: newStatus } });
+          order.status = updated.status;
+          notify(`Статус заказа №${order.id} изменён на «${updated.status}»`);
+        } catch (e) {
+          await loadSellerOrders(true); // вернуть селектор к реальному значению
+          throw e;
+        }
       });
     }
 
@@ -434,7 +494,10 @@ createApp({
       if (id === 'orders') await loadOrders();
       if (id === 'catalog') await run(loadCatalog);
       if (id === 'seller') await run(() => loadSellerData());
-      if (id === 'profile') await run(() => loadMe());
+      if (id === 'profile') {
+        await run(() => loadMe());
+        if (isSeller.value) await loadSellerOrders();
+      }
     }
 
     /* ---------- старт ---------- */
@@ -452,13 +515,15 @@ createApp({
     return {
       tab, tabs, authMode, busy, loading, toast, inspector, inspectorStatusClass,
       user, isSeller, categories, products, selectedCategory, productNames,
-      sellerProducts, deleteProduct, deleteCategory,
-      cart, orders, ORDER_STATUSES, updateOrderStatus,
+      sellerProducts, editingProductId, deleteProduct, deleteCategory,
+      startEditProduct, cancelEditProduct, submitProduct,
+      cart, orders, sellerOrders, ORDER_STATUSES, canCancel, cancelOrder,
+      loadSellerOrders, updateSellerOrderStatus,
       loginForm, regForm, profileForm, passwordForm, catForm, catSlugTouched, prodForm,
       money, dateTime, statusClass,
       login, register, logout, updateProfile, changePassword,
       goTo, selectCategory, addToCart,
-      autoSlug, createCategory, createProduct,
+      autoSlug, createCategory,
       changeQty, removeItem, checkout,
     };
   },
