@@ -62,6 +62,13 @@ class ProductRepository:
         # перечитываем вместе с category, чтобы ответ можно было сериализовать
         return await self.get_by_id(db_product.id)
 
+    async def update(self, product: Product, changes: dict) -> Product:
+        for key, value in changes.items():
+            setattr(product, key, value)
+        await self.db.commit()
+        # populate_existing в get_by_id перечитает и category
+        return await self.get_by_id(product.id)
+
     async def delete(self, product_id: int) -> bool:
         product = await self.get_by_id(product_id)
         if not product:
