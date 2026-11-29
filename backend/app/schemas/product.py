@@ -21,6 +21,12 @@ class ProductResponse(ProductBase):
     category: CategoryResponse = Field( description="Product category details")
     model_config = ConfigDict(from_attributes=True)
 
+class ProductUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=5, max_length=200)
+    description: Optional[str] = None
+    price: Optional[float] = Field(None, gt=0, lt=1000000)
+    category_id: Optional[int] = None
+    image_url: Optional[str] = None
 
 class ProductListResponse(BaseModel):
     products: list[ProductResponse]

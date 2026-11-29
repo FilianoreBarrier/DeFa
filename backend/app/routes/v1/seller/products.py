@@ -6,6 +6,7 @@ from app.schemas.user import UserResponse
 from app.services.product_service import ProductService
 from app.schemas.product import ProductListResponse, ProductResponse, ProductCreate
 from app.models.user.user import User
+from app.schemas.product import ProductListResponse, ProductResponse, ProductCreate, ProductUpdate
 
 router = APIRouter(prefix="/products", tags=['products'])
 
@@ -22,6 +23,16 @@ async def get_my_products(
 ):
     service = ProductService(db)
     return await service.get_products_by_owner(seller.id)
+
+@router.patch("/{product_id}", response_model=ProductResponse, status_code=status.HTTP_200_OK)
+async def update_product(
+    product_id: int,
+    product_data: ProductUpdate,
+    db: AsyncSession = Depends(get_db),
+    seller: UserResponse = Depends(require_seller),
+):
+    service = ProductService(db)
+    return await service.update_product(product_id, product_data, seller.id)
 
 @router.post("/", response_model=ProductResponse, status_code=status.HTTP_201_CREATED)
 async def create_product(
