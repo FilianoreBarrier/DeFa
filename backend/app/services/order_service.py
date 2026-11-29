@@ -1,14 +1,14 @@
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from redis.asyncio import Redis
-
+from datetime import datetime,timedelta,timezone
 
 from app.models.user.user import UserRole
 from app.schemas.user import UserResponse
 
 from app.core.exceptions import raise_user_not_found, raise_order_not_found
 from app.models.order.order import OrderStatus
-from app.models.order.order_item import OrderItem
+from app.models.order.order_item import OrderItem, ItemVendorStatus
 from app.repositories.order_repository import OrderRepository
 from app.repositories.product_repository import ProductRepository
 from app.repositories.user_repository import UserRepository
@@ -16,6 +16,7 @@ from app.schemas.order import OrderCreate, OrderResponse, OrderStatusUpdate
 from app.services.cart_service import CartService
 
 CANCELLABLE_STATUSES = {OrderStatus.UNPAID, OrderStatus.PAID, OrderStatus.PROCESSING}
+ORDER_CONFIRM_TTL = 40*60
 
 class OrderService:
 
@@ -91,7 +92,11 @@ class OrderService:
             order_data = OrderResponse.model_validate(order)
             # Пересчитываем сумму только по товарам этого продавца
             order_data.total_price = round(
-                sum(float(item.price) * item.quantity for item in order.order_items),
+                sum(
+                    float(item.price) * item.quantity
+                    for item in order.order_items
+                    if item.vendor_status != ItemVendorStatus.REJECTED
+                ),
                 2,
             )
             result.append(order_data)
@@ -141,16 +146,118 @@ class OrderService:
                 order_data=OrderCreate(user_id=user_id),
                 total_price=round(total_price, 2),
             )
+            new_order.confirmation_deadline = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=40)
             for item in items:
                 item.order_id = new_order.id
+                item.vendor_status = ItemVendorStatus.PENDING
             await self.order_repository.create_items(items)
             await self.db.commit()
         except Exception:
             await self.db.rollback()
             raise
 
-        # Корзину чистим только после успешного commit
+        await redis.set(f"order_deadline:{new_order.id}", "1", ex=ORDER_CONFIRM_TTL)
         await cart_service.clear_cart(user_id)
 
         full_order = await self.order_repository.get_order_with_items(new_order.id)
         return OrderResponse.model_validate(full_order)
+
+    async def confirm_vendor_items(
+        self,
+        order_id: int,
+        seller_id: int,
+        decisions: dict[int, ItemVendorStatus],
+        redis: Redis,
+    ) -> OrderResponse:
+        # Защита от гонки: если 2 продавца нажмут кнопку в одну миллисекунду
+        async with redis.lock(f"lock:order:{order_id}", timeout=5):
+            # Загружаем заказ вместе с order_items и product (чтобы знать product.owner_id)
+            order = await self.order_repository.get_order_with_items_and_products(order_id)
+            if not order:
+                raise_order_not_found(order_id)
+
+            if order.status not in (OrderStatus.UNPAID, OrderStatus.CHANGED):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Заказ уже сформирован или отменён",
+                )
+
+            # Находим позиции этого продавца в заказе
+            seller_items = [
+                item for item in order.order_items
+                if item.product.owner_id == seller_id
+            ]
+            if not seller_items:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="В этом заказе нет ваших товаров",
+                )
+
+            # Применяем решения продавца только к его позициям
+            updated_any = False
+            for item in seller_items:
+                if item.id in decisions:
+                    new_status = decisions[item.id]
+                    if new_status not in (ItemVendorStatus.CONFIRMED, ItemVendorStatus.REJECTED):
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Допустимы только статусы Confirmed или Rejected",
+                        )
+                    item.vendor_status = new_status
+                    updated_any = True
+
+            if not updated_any:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Не передано ни одного корректного ID позиции продавца",
+                )
+
+            # Пересчитываем общий статус заказа и итоговую сумму
+            self.recalculate_order_state(order, is_timeout=False)
+
+            try:
+                await self.db.commit()
+            except Exception:
+                await self.db.rollback()
+                raise
+
+            # Если все продавцы ответили (заказ ушёл в Shipped/Changed/Cancelled), удаляем таймер из Redis
+            if order.status in (OrderStatus.SHIPPED, OrderStatus.CHANGED, OrderStatus.CANCELLED):
+                await redis.delete(f"order_deadline:{order_id}")
+
+            full_order = await self.order_repository.get_order_with_items(order_id)
+            return OrderResponse.model_validate(full_order)
+
+    @staticmethod
+    def recalculate_order_state(order, is_timeout: bool = False) -> None:
+        """Единая логика пересчёта статуса заказа (для ответа продавца и для таймера Celery)."""
+        if is_timeout:
+            # Всех, кто не успел за 40 минут (Pending), переводим в Rejected
+            for item in order.order_items:
+                if item.vendor_status == ItemVendorStatus.PENDING:
+                    item.vendor_status = ItemVendorStatus.REJECTED
+
+        statuses = {item.vendor_status for item in order.order_items}
+
+        # Если кто-то ещё не ответил и время не вышло — ждём остальных
+        if ItemVendorStatus.PENDING in statuses:
+            return
+
+        # Все ответили (или вышло время)
+        if statuses == {ItemVendorStatus.CONFIRMED}:
+            order.status = OrderStatus.SHIPPED
+        elif ItemVendorStatus.CONFIRMED in statuses:
+            # Часть подтверждена, часть отклонена -> пересчитываем сумму и ставим CHANGED
+            order.total_price = round(
+                sum(
+                    float(item.price) * item.quantity
+                    for item in order.order_items
+                    if item.vendor_status == ItemVendorStatus.CONFIRMED
+                ),
+                2,
+            )
+            order.status = OrderStatus.CHANGED
+        else:
+            # Все позиции Rejected -> отменяем весь заказ
+            order.total_price = 0.0
+            order.status = OrderStatus.CANCELLED
