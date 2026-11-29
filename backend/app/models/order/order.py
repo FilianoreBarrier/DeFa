@@ -16,6 +16,7 @@ class OrderStatus(str, Enum):
     UNPAID = "Unpaid"
     PAID = "Paid"
     PROCESSING = "Processing"
+    CHANGED = "Changed"
     SHIPPED = "Shipped"        # Отправлен
     DELIVERED = "Delivered"    # Доставлен
     CANCELLED = "Cancelled"    # Отменен
@@ -33,6 +34,7 @@ class Order(Base):
 
     total_price: Mapped[float] = mapped_column()
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    confirmation_deadline: Mapped[datetime | None] = mapped_column(nullable=True)
 
     order_items:Mapped[list["OrderItem"]] = relationship(back_populates='order')
     user:Mapped["User"]  = relationship(back_populates='orders')

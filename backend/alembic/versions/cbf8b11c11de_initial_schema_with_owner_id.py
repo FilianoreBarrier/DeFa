@@ -1,7 +1,7 @@
 """initial schema with owner_id
 
 Revision ID: cbf8b11c11de
-Revises: 
+Revises:
 Create Date: 2026-11-28 19:53:42.613825
 
 """
