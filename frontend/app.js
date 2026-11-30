@@ -1,4 +1,5 @@
-const { createApp, ref, reactive, computed, onMounted } = Vue;
+const { createApp, ref, reactive, computed, onMounted, onUnmounted } = Vue;
+
 
 const API = '/api/v1';
 const TOKEN_KEY = 'fd_token';
@@ -89,6 +90,26 @@ createApp({
       Cancelled: 'bg-red-100 text-red-800',
     };
     const statusClass = (s) => STATUS_CLASSES[s] || 'bg-slate-100 text-slate-700';
+    const formatTimer = (sec) => {
+      const s = Math.max(0, Number(sec) || 0);
+      const mins = String(Math.floor(s / 60)).padStart(2, '0');
+      const secs = String(s % 60).padStart(2, '0');
+      return `${mins}:${secs}`;
+    };
+
+    const VENDOR_STATUS_LABELS = {
+      Pending: 'Ожидает',
+      Confirmed: 'Подтверждён',
+      Rejected: 'Отклонён',
+    };
+    const VENDOR_STATUS_CLASSES = {
+      Pending: 'bg-amber-100 text-amber-800',
+      Confirmed: 'bg-emerald-100 text-emerald-800',
+      Rejected: 'bg-red-100 text-red-800',
+    };
+    const vendorStatusLabel = (s) => VENDOR_STATUS_LABELS[s] || s || 'Ожидает';
+    const vendorStatusClass = (s) => VENDOR_STATUS_CLASSES[s] || 'bg-slate-100 text-slate-700';
+
 
     function errorText(data, status) {
       const d = data && data.detail;
@@ -456,6 +477,12 @@ createApp({
       await run(async () => {
         const updated = await api('PATCH', `/orders/${order.id}/status`, { body: { status: 'Cancelled' } });
         order.status = updated.status;
+        order.ttl_seconds = null;
+        const inSeller = sellerOrders.value.find((x) => x.id === order.id);
+        if (inSeller) {
+          inSeller.status = updated.status;
+          inSeller.ttl_seconds = null;
+        }
         notify(`Заказ №${order.id} отменён`);
       });
     }
@@ -468,10 +495,25 @@ createApp({
         const list = await api('GET', '/orders/seller', { quiet });
         sellerOrders.value = [...list].sort((a, b) => b.id - a.id);
       } catch (e) {
-        notify(e.message, 'error');
+        if (!quiet) notify(e.message, 'error');
       } finally {
         loading.sellerOrders = false;
       }
+    }
+
+    async function confirmVendorItem(order, itemId, decision) {
+      if (decision === 'Rejected' && !confirm(`Отметить, что товара нет в наличии? Позиция будет исключена из заказа №${order.id}.`)) {
+        return;
+      }
+      await run(async () => {
+        const updated = await api('PATCH', `/orders/${order.id}/vendor-confirm`, {
+          body: { decisions: { [itemId]: decision } },
+        });
+        notify(decision === 'Confirmed' ? 'Позиция подтверждена' : 'Позиция отклонена');
+        await loadSellerOrders(true);
+        const inBuyer = orders.value.find((x) => x.id === updated.id);
+        if (inBuyer) Object.assign(inBuyer, updated);
+      });
     }
 
     async function updateSellerOrderStatus(order, newStatus) {
@@ -479,6 +521,8 @@ createApp({
         try {
           const updated = await api('PATCH', `/orders/${order.id}/status`, { body: { status: newStatus } });
           order.status = updated.status;
+          const inBuyer = orders.value.find((x) => x.id === order.id);
+          if (inBuyer) inBuyer.status = updated.status;
           notify(`Статус заказа №${order.id} изменён на «${updated.status}»`);
         } catch (e) {
           await loadSellerOrders(true); // вернуть селектор к реальному значению
@@ -500,8 +544,19 @@ createApp({
       }
     }
 
-    /* ---------- старт ---------- */
+    /* ---------- таймер и старт ---------- */
+    let ttlTimer = null;
+
     onMounted(async () => {
+      ttlTimer = setInterval(() => {
+        for (const o of orders.value) {
+          if (typeof o.ttl_seconds === 'number' && o.ttl_seconds > 0) o.ttl_seconds -= 1;
+        }
+        for (const o of sellerOrders.value) {
+          if (typeof o.ttl_seconds === 'number' && o.ttl_seconds > 0) o.ttl_seconds -= 1;
+        }
+      }, 1000);
+
       if (token.value) {
         try { await loadMe(true); }
         catch { clearSession(); }
@@ -512,15 +567,19 @@ createApp({
       });
     });
 
+    onUnmounted(() => {
+      clearInterval(ttlTimer);
+    });
+
     return {
       tab, tabs, authMode, busy, loading, toast, inspector, inspectorStatusClass,
       user, isSeller, categories, products, selectedCategory, productNames,
       sellerProducts, editingProductId, deleteProduct, deleteCategory,
       startEditProduct, cancelEditProduct, submitProduct,
       cart, orders, sellerOrders, ORDER_STATUSES, canCancel, cancelOrder,
-      loadSellerOrders, updateSellerOrderStatus,
+      loadOrders, loadSellerOrders, confirmVendorItem, updateSellerOrderStatus,
       loginForm, regForm, profileForm, passwordForm, catForm, catSlugTouched, prodForm,
-      money, dateTime, statusClass,
+      money, dateTime, statusClass, formatTimer, vendorStatusLabel, vendorStatusClass,
       login, register, logout, updateProfile, changePassword,
       goTo, selectCategory, addToCart,
       autoSlug, createCategory,
