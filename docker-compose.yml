@@ -1,7 +1,7 @@
 services:
   db:
     image: postgres:15-alpine
-    container_name: fast_delivery_db
+    container_name: defa_db
     restart: always
     environment:
       POSTGRES_USER: postgres
@@ -19,7 +19,7 @@ services:
 
   redis:
     image: redis:7-alpine
-    container_name: fast_delivery_redis
+    container_name: defa_redis
     restart: always
     ports:
     - "6379:6379"
@@ -33,7 +33,7 @@ services:
     build:
       context: .
       dockerfile: ./nginx/Dockerfile
-    container_name: fast_delivery_nginx
+    container_name: defa_nginx
     restart: always
     ports:
       - "80:80"
@@ -45,7 +45,7 @@ services:
   backend:
     build:
       context: ./backend
-    container_name: fast_delivery_backend
+    container_name: defa_backend
     restart: always
     ports:
       - "8001:8000"
