@@ -3,7 +3,7 @@ from pydantic_settings import BaseSettings
 
 class Settings(BaseSettings):
     app_name: str = "Fast Delivery"
-    debug: bool = True
+    debug: bool = False
     database_url: str = ""
     test_database_url: str = ""
 
