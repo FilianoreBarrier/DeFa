@@ -37,6 +37,7 @@ class OrderResponse(OrderBase):
     status: OrderStatus = Field(description="Current status of the order")
     total_price: float
     confirmation_deadline: Optional[datetime] = None
+    ttl_seconds: Optional[int] = None
     order_items: list[OrderItemResponse]
 
     model_config = ConfigDict(from_attributes=True)

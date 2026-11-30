@@ -18,16 +18,18 @@ router = APIRouter(prefix='/orders', tags=['orders'] )
 async def get_seller_orders(
     db: AsyncSession = Depends(get_db),
     seller: UserResponse = Depends(require_seller),
+    redis: Redis = Depends(get_redis)
 ):
     service = OrderService(db)
-    return await service.get_seller_orders(seller.id)
+    return await service.get_seller_orders(seller.id, redis)
 
 @router.get("/",response_model=List[OrderResponse], status_code=status.HTTP_200_OK)
 async def get_orders(db:AsyncSession = Depends(get_db),
-                     current_user: User = Depends(get_current_user)
+                     current_user: User = Depends(get_current_user),
+                     redis: Redis = Depends(get_redis)
                      ):
     order_service = OrderService(db)
-    return await order_service.get_orders(current_user.id)
+    return await order_service.get_orders(current_user.id, redis)
 
 @router.post('/', response_model=OrderResponse, status_code=status.HTTP_201_CREATED)
 async def create_order(

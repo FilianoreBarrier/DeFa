@@ -26,11 +26,23 @@ class OrderService:
         self.product_repository = ProductRepository(db)
         self.user_repository = UserRepository(db)
 
-    async def get_orders(self, user_id: int) -> list[OrderResponse]:
+    async def _attach_ttl(self, order_data: OrderResponse, redis: Redis) -> OrderResponse:
+        if order_data.status in (OrderStatus.UNPAID, OrderStatus.CHANGED):
+            ttl = await redis.ttl(f"order_deadline:{order_data.id}")
+            order_data.ttl_seconds = ttl if ttl and ttl > 0 else 0
+        else:
+            order_data.ttl_seconds = None
+        return order_data
+
+    async def get_orders(self, user_id: int, redis: Redis) -> list[OrderResponse]:
         if not await self.user_repository.get_by_id(user_id):
             raise_user_not_found(user_id)
         orders = await self.order_repository.get_by_user_id(user_id)
-        return [OrderResponse.model_validate(order) for order in orders]
+        result = []
+        for order in orders:
+            dto = OrderResponse.model_validate(order)
+            result.append(await self._attach_ttl(dto, redis))
+        return result
 
     async def status_order_update(
         self,
@@ -82,7 +94,7 @@ class OrderService:
         full_order = await self.order_repository.get_order_with_items(id)
         return OrderResponse.model_validate(full_order)
 
-    async def get_seller_orders(self, seller_id: int) -> list[OrderResponse]:
+    async def get_seller_orders(self, seller_id: int, redis: Redis) -> list[OrderResponse]:
         if not await self.user_repository.get_by_id(seller_id):
             raise_user_not_found(seller_id)
 
@@ -90,7 +102,6 @@ class OrderService:
         result: list[OrderResponse] = []
         for order in orders:
             order_data = OrderResponse.model_validate(order)
-            # Пересчитываем сумму только по товарам этого продавца
             order_data.total_price = round(
                 sum(
                     float(item.price) * item.quantity
@@ -99,7 +110,7 @@ class OrderService:
                 ),
                 2,
             )
-            result.append(order_data)
+            result.append(await self._attach_ttl(order_data, redis))
         return result
 
     async def create_order_from_cart(self, user_id: int, redis:Redis) -> OrderResponse:
