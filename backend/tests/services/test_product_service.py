@@ -34,10 +34,10 @@ async def test_delete_product_forbidden():
     mock_db = AsyncMock()
     service = ProductService(db=mock_db)
 
-    fake_product = AsyncMock(id=10, owner_id=1)
+    fake_product = AsyncMock(id=10, seller_id=2)
     service.product_repository.get_by_id = AsyncMock(return_value=fake_product)
 
     with pytest.raises(HTTPException) as exc_info:
-        await service.delete_product(product_id=10, user_id=2)
+        await service.delete_product(product_id=10,seller_id=2)
 
     assert exc_info.value.status_code == 403
