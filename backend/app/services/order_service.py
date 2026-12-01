@@ -2,6 +2,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from redis.asyncio import Redis
 from datetime import datetime,timedelta,timezone
+from app.tasks import process_order_confirmation_timeout
 
 from app.models.user.user import UserRole
 from app.schemas.user import UserResponse
@@ -16,7 +17,7 @@ from app.schemas.order import OrderCreate, OrderResponse, OrderStatusUpdate
 from app.services.cart_service import CartService
 
 CANCELLABLE_STATUSES = {OrderStatus.UNPAID, OrderStatus.PAID, OrderStatus.PROCESSING}
-ORDER_CONFIRM_TTL = 40*60
+ORDER_CONFIRM_TTL = 20
 
 class OrderService:
 
@@ -157,7 +158,10 @@ class OrderService:
                 order_data=OrderCreate(user_id=user_id),
                 total_price=round(total_price, 2),
             )
-            new_order.confirmation_deadline = datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(minutes=40)
+            new_order.confirmation_deadline = (
+                datetime.now(timezone.utc).replace(tzinfo=None)
+                + timedelta(seconds=ORDER_CONFIRM_TTL)
+            )
             for item in items:
                 item.order_id = new_order.id
                 item.vendor_status = ItemVendorStatus.PENDING
@@ -168,6 +172,10 @@ class OrderService:
             raise
 
         await redis.set(f"order_deadline:{new_order.id}", "1", ex=ORDER_CONFIRM_TTL)
+        process_order_confirmation_timeout.apply_async(
+            args=[new_order.id],
+            countdown=ORDER_CONFIRM_TTL,
+        )
         await cart_service.clear_cart(user_id)
 
         full_order = await self.order_repository.get_order_with_items(new_order.id)
