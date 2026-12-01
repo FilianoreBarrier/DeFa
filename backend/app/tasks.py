@@ -12,7 +12,7 @@ from app.models.product.product import Product  # noqa: F401
 from app.models.order.order import Order, OrderStatus  # noqa: F401
 from app.models.order.order_item import OrderItem  # noqa: F401
 
-from repositories.order_repository import OrderRepository
+from app.repositories.order_repository import OrderRepository
 from app.services.order_service import OrderService
 
 logger = logging.getLogger(__name__)
