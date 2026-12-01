@@ -2,10 +2,13 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
-    app_name: str = "Fast Delivery"
+    app_name: str = "DeFa"
     debug: bool = False
     database_url: str = ""
     test_database_url: str = ""
+
+    redis_url: str = "redis://redis:6379/0"
+    celery_broker_url: str = "amqp://guest:guest@rabbitmq:5672//"
 
     cors_origins: list[str] = [
         "http://localhost:5177",
