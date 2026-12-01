@@ -61,6 +61,16 @@ services:
         condition: service_healthy
     command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4"
 
+  celery_worker:
+    build: ./backend
+    container_name: defa_celery
+    command: celery -A app.celery_app.celery worker --pool threads--loglevel=ifno
+    env_file:
+      - .env
+    depends_on:
+      - db
+      - redis
+      - rabbitmq
   rabbitmq:
     image: rabbitmq:3-management-alpine
     hostname: rabbitmq
